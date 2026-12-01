@@ -8,6 +8,8 @@ import re
 import random
 from datetime import datetime
 import time
+import os
+from dotenv import load_dotenv
 
 # Fonctions dédiées au scraping
 
@@ -69,7 +71,7 @@ def run_pipeline():
 
     url = "https://books.toscrape.com/"
     soup = fetch_data_from_web(url)
-    print(f'démarrage du scrapping, veuillez patienter')
+    print(f'Démarrage du scrapping, veuillez patienter...')
 
     # 3.1 Sécurité : Vérification de la soup, ou arrêt du pipeline si la soup est None
     if soup is None:
@@ -121,8 +123,9 @@ def run_pipeline():
     # 5. Amélioration de la table df_vat_rates (à compléter, et remplacer par les taux de TVA spécifiques aux livres)
 
     # 5.1 Taux via l'API https://vatlayer.com/
-    API_KEY = "9d3bc3c216165f7d74082974f064ca97" # API Key gratuite qui permet 100 requêtes par mois
-    VAT_URL = "https://api.apilayer.net/vatlayer/rate_list"
+    load_dotenv()                                                # Charge le fichier .env
+    API_KEY = os.environ["VATLAYER_API_KEY"]                     # Charge la clé API VATlayer depuis le fichier
+    VAT_URL = "https://api.apilayer.net/vatlayer/rate_list"      # URL de l'API pour récupérer les taux de TVA en une requête
     VAT_COUNTRIES = df_orders["country_code"].unique().tolist()  # Liste des pays pour lesquels on a besoin du taux
 
     vat_books = []
@@ -222,14 +225,16 @@ def run_pipeline():
         right_on='date', 
         how='left').drop(columns='date')
 
-    # 7.2 Calcul du revenu net par commande, en GBP et EUR
-    df_kpi['GBP_net_revenue'] = (df_kpi['price']                                # prix unitaire
-                             * df_kpi['quantity']                               # X quantité
-                             / (1 + df_kpi['books_vat_rate'] / 100)             # - TVA
-                             * (1 - df_kpi['discount_rate'])                    # - discount
-                             - df_kpi['acquisition_cost_gbp'])                  # - coût d'acquisition
+    # 7.2 Calcul du CA HT et du revenu net par commande, en GBP et EUR
+    df_kpi['GBP_sales_ht'] = (df_kpi['price'] * df_kpi['quantity']
+                          / (1 + df_kpi['books_vat_rate'] / 100)
+                          * (1 - df_kpi['discount_rate']))
 
-    df_kpi['EUR_net_revenue'] = df_kpi['GBP_net_revenue'] * df_kpi['rate']      # convertion GBP -> EUR à la date de la commande
+    df_kpi['GBP_net_margin'] = (df_kpi['GBP_sales_ht'] * df_kpi['margin_rate']
+                            - df_kpi['acquisition_cost_gbp'])
+
+    df_kpi['EUR_sales_ht'] = df_kpi['GBP_sales_ht'] * df_kpi['rate']      # convertion GBP -> EUR à la date de la commande
+    df_kpi['EUR_net_margin'] = df_kpi['GBP_net_margin'] * df_kpi['rate']
   
     # 7.3 Agrégation par pays
     sales_by_country = (df_kpi
@@ -237,12 +242,14 @@ def run_pipeline():
                     .agg(
                         total_quantity=('quantity', 'sum'),
                         total_orders=('order_id', 'count'),
-                        total_revenue_gbp=('GBP_net_revenue', 'sum'),
-                        total_revenue_eur=('EUR_net_revenue', 'sum')  
+                        total_sales_gbp=('GBP_sales_ht', 'sum'),
+                        total_margin_gbp=('GBP_net_margin', 'sum'),
+                        total_sales_eur=('EUR_sales_ht', 'sum'),
+                        total_margin_eur=('EUR_net_margin', 'sum')  
                     )
-                    .round({'total_revenue_gbp': 2, 'total_revenue_eur': 2})
+                    .round(2)
                     .reset_index()
-                    .sort_values(by='total_revenue_gbp', ascending=False))
+                    .sort_values(by='country_name', ascending=False))
 
     # ------------------------------------------------------------
     # 8. Exports vers db (SQLite)
