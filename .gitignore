@@ -1,0 +1,9 @@
+# On ignore tout...
+*
+
+# ...sauf ce qu'on veut versionner
+!.gitignore
+!README.md
+!pipeline.py
+!app.py
+!requirements.txt
