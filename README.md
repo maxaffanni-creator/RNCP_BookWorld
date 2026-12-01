@@ -1,113 +1,57 @@
-# BookWorld — Pipeline de données et API
+# BookWorld – Pipeline ETL et API de KPI par pays
 
-Projet Python de traitement des commandes BookWorld. Le pipeline enrichit les données de ventes avec des informations de livres, de TVA et de taux de change, calcule des indicateurs par pays, puis les enregistre dans une base SQLite. Une API Flask permet ensuite de consulter ces résultats.
+Pipeline Python qui consolide les ventes de livres (CSV), des tables de
+référence (SQLite), des données web (scraping) et deux API externes (TVA,
+taux de change) dans une base SQLite, exposée ensuite par une API Flask.
 
-## Fonctionnalités
+## Structure du dépôt
 
-- Lecture des commandes depuis `base_de_donnees_bookworld.csv`
-- Lecture des données de référence depuis `bookworld_reference.db`
-- Récupération des livres et catégories depuis [Books to Scrape](https://books.toscrape.com/)
-- Récupération des taux de change GBP/EUR depuis [Frankfurter](https://frankfurter.dev/)
-- Enrichissement des taux de TVA via VATlayer
-- Pseudonymisation des noms de clients dans les données exportées
-- Calcul et export des ventes par pays dans `BW.db`
-- API Flask pour consulter les ventes par pays
-
-## Fichiers principaux
-
-- `pipeline.py` : collecte, enrichissement, calcul et export des données
-- `app.py` : API Flask
-- `base_de_donnees_bookworld.csv` : données de commandes en entrée
-- `bookworld_reference.db` : base de référence contenant les canaux, pays et règles de marge
-- `BW.db` : base de résultats produite par le pipeline
+| Fichier | Rôle |
+|---|---|
+| `pipeline.py` | Extraction, nettoyage, pseudonymisation, KPI, export vers `BW.db` |
+| `app.py` | API Flask qui expose la table `sales_by_country` |
+| `requirements.txt` | Dépendances Python |
+| `.env.exemple` | Modèle du fichier de configuration (clé API) |
 
 ## Prérequis
 
-- Python 3.9 ou supérieur
-- Une connexion Internet pour les appels aux services externes
+- Python [version]
+- Une clé gratuite [VATlayer](https://vatlayer.com/)
 
 ## Installation
 
-Depuis le dossier du projet, créez un environnement virtuel et installez les dépendances :
-
 ```bash
 python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
 ```
 
-Activez-le sous Windows :
+## Configuration
 
-```powershell
-.venv\Scripts\Activate.ps1
-```
+1. Copier `.env.exemple` en `.env`.
+2. Renseigner la clé : `VATLAYER_API_KEY=votre_cle`.
 
-Puis installez les bibliothèques nécessaires :
+## Données d'entrée (non versionnées)
+
+Placer à côté de `pipeline.py` :
+
+- `base_de_donnees_bookworld.csv` : commandes (contient des données personnelles, donc non publié) ;
+- `bookworld_reference.db` : tables de référence (canaux, pays, catégories).
+
+## Lancement
 
 ```bash
-pip install pandas numpy requests beautifulsoup4 flask
+python pipeline.py      # génère BW.db (environ [x] secondes, scraping inclus)
+python app.py           # lance l'API sur http://127.0.0.1:5000
 ```
 
-## Exécuter le pipeline
+## API
 
-Vérifiez que `base_de_donnees_bookworld.csv` et `bookworld_reference.db` se trouvent dans le dossier courant, puis lancez :
+| Route | Description |
+|---|---|
+| `/health` | Vérifie que le service répond (sans token) |
+| `/sales-by-country?token=...` | KPI de tous les pays |
+| `/sales-by-country?token=...&country=FR` | KPI d'un pays |
 
-```bash
-python pipeline.py
-```
+Le token est un mécanisme simplifié propre à cet exercice, pas adapté à la production.
 
-Le pipeline crée ou remplace les tables suivantes dans `BW.db` :
-
-- `orders`
-- `acquisition_costs`
-- `category_margin`
-- `vat_rates`
-- `books`
-- `calendar_rates`
-- `sales_by_country`
-
-Le scraping consulte les pages de livres une par une et inclut une pause entre les requêtes. Son exécution peut donc prendre un certain temps.
-
-## Démarrer l’API
-
-Après avoir exécuté le pipeline et généré `BW.db`, démarrez le serveur :
-
-```bash
-python app.py
-```
-
-L’application démarre par défaut en mode debug sur le serveur de développement Flask. Elle ne doit pas être exposée telle quelle en production.
-
-### Routes disponibles
-
-| Méthode | Route | Description |
-|---|---|---|
-| `GET` | `/health` | Vérifie que l’API répond ; ne nécessite pas de token |
-| `GET` | `/sales-by-country` | Renvoie les ventes agrégées par pays ; nécessite un token |
-
-Exemples, avec le token configuré pour votre environnement :
-
-```text
-http://127.0.0.1:5000/health
-http://127.0.0.1:5000/sales-by-country?token=<TOKEN>
-http://127.0.0.1:5000/sales-by-country?token=<TOKEN>&country=FR
-```
-
-Le filtre `country` utilise le code pays, par exemple `FR`.
-
-## Sécurité et données
-
-- Ne publiez pas de clés d’API ni de tokens dans le dépôt. Utilisez des variables d’environnement et révoquez toute clé qui aurait déjà été publiée.
-- Le token actuel de l’API est défini directement dans le code : remplacez cette configuration avant toute publication ou utilisation partagée.
-- L’application Flask est configurée en mode debug ; désactivez ce mode et utilisez un serveur adapté avant tout déploiement.
-- Le pipeline supprime les prénoms et noms des commandes exportées et leur attribue des identifiants pseudonymisés. Cela ne garantit pas, à lui seul, l’anonymisation complète des données.
-- Vérifiez que vous êtes autorisé à publier les fichiers CSV et bases SQLite du projet. Selon leur contenu, préférez ne pas versionner les données et les ajouter à `.gitignore`.
-
-## Limites connues
-
-- Les catégories et prix des livres proviennent du scraping du site Books to Scrape et peuvent ne pas correspondre exactement aux données de commandes.
-- Les jointures entre commandes et livres reposent sur le nom du livre.
-- Le pipeline dépend de services externes ; une indisponibilité ou une modification de leur API peut interrompre son exécution.
-- Les fichiers de base de données générés peuvent être régénérés en exécutant le pipeline.
-
-## Licence
-
-À compléter selon la licence choisie pour le projet.
