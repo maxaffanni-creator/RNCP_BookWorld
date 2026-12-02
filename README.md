@@ -5,11 +5,16 @@ Pipeline Python qui consolide les ventes de livres (CSV), des tables de référe
 ## Structure du dépôt
 
 | Fichier | Rôle |
-| --- | --- |
+|---|---|
 | `pipeline.py` | Extraction, nettoyage, pseudonymisation, calcul des KPI, export vers `BW.db` |
 | `app.py` | API Flask qui expose la table `sales_by_country` |
+| `queries.sql` | Requêtes SQL d'extraction sur `bookworld_reference.db` |
+| `schema.sql` | Schéma de `BW.db` (instructions `CREATE TABLE`) |
+| `schema_visuel.png` | Schéma visuel des tables de `BW.db` et de leurs liens |
+| `rapport_maxime_affanni.pdf` | Rapport du projet |
 | `requirements.txt` | Dépendances Python |
 | `.env.exemple` | Modèle du fichier de configuration (clé API) |
+| `.gitignore` | Liste blanche : seuls les fichiers ci-dessus sont versionnés |
 
 ## Base de données produite (`BW.db`)
 
