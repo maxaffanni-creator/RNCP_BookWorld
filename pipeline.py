@@ -147,13 +147,13 @@ def run_pipeline():
             standard_rate = infos.get("standard_rate")
             book_rate = None
 
-            # La clé "books..." varie selon les pays : on la repère par son contenu
+            # --- La clé "books..." varie selon les pays : on la repère par son contenu --- 
             for category, rate in (infos.get("reduced_rates") or {}).items():
                 if "book" in category.lower():
                     book_rate = rate
                     break
 
-            # Applique le taux standard uniquement si aucun taux réduit n'a été trouvé
+            # --- Applique le taux standard uniquement si aucun taux réduit n'a été trouvé --- 
             final_book_rate = book_rate if book_rate is not None else standard_rate
 
             vat_books.append({
@@ -193,79 +193,119 @@ def run_pipeline():
     # 7. Aggrégations et KPI
 
     # 7.1 Jointures
-    # ajout du taux de TVA
+    # --- ajout du taux de TVA --- 
     df_kpi = df_orders.merge(
         df_vat_rates[['country_code', 'country_name', 'books_vat_rate']],
         on='country_code',
         how='left')
-    # ajout du coût d'acquisition
+    # --- ajout du coût d'acquisition --- 
     df_kpi = df_kpi.merge(
         df_acq_costs[['channel_code', 'acquisition_cost_gbp']], 
         on='channel_code',
         how='left')
-    # ajout du prix unitaire + catégorie pour join la marge
+    # --- ajout du prix unitaire + catégorie pour join la marge --- 
     df_kpi = df_kpi.merge(
         df_books[['title', 'category', 'price']],
         left_on='book_name',
         right_on='title',
         how='left').drop(columns='book_name')
-    # ajout du taux de marge par catégorie
     df_kpi = (df_kpi
               .merge(
                   df_category_margin[['category_name', 'margin_rate']],
                   left_on='category',
                   right_on='category_name',
                   how='left')
-                .assign(margin_rate=lambda m: m['margin_rate'].fillna(df_category_margin['margin_rate'].mean()))
-                .drop(columns='category_name'))
-    # ajout des taux de change à la date d'encaissement
+              .assign(
+                  margin_imputed=lambda m: m['margin_rate'].isna(),   # True = taux remplacé par la moyenne
+                  margin_rate=lambda m: m['margin_rate'].fillna(df_category_margin['margin_rate'].mean()))
+              .drop(columns='category_name'))
+    # --- ajout des taux de change à la date d'encaissement --- 
     df_kpi = df_kpi.merge(
         calendar_rates[['date', 'rate']],
         left_on='order_date',
         right_on='date', 
         how='left').drop(columns='date')
 
-    # 7.2 Calcul du CA HT et du revenu net par commande, en GBP et EUR
+    # 7.2 Table de staging : 1 ligne = 1 commande (order_id unique)
+    # --- Chiffre d'affaires et TVA (GBP) ---    
     df_kpi['GBP_sales_ht'] = (df_kpi['price'] * df_kpi['quantity']
-                          / (1 + df_kpi['books_vat_rate'] / 100)
-                          * (1 - df_kpi['discount_rate']))
+                              * (1 - df_kpi['discount_rate']))
+    df_kpi['GBP_vat_collected'] = df_kpi['GBP_sales_ht'] * df_kpi['books_vat_rate'] / 100 # exprimé en points (20.00 = 20 %) -> /100
+    df_kpi['GBP_sales_ttc'] = df_kpi['GBP_sales_ht'] + df_kpi['GBP_vat_collected']
 
-    df_kpi['GBP_net_margin'] = (df_kpi['GBP_sales_ht'] * df_kpi['margin_rate']
-                            - df_kpi['acquisition_cost_gbp'])
+    # --- Marge (GBP) : coût d'acquisition appliqué une fois par commande ---
+    df_kpi['GBP_gross_margin'] = df_kpi['GBP_sales_ht'] * df_kpi['margin_rate']
+    df_kpi['GBP_net_margin'] = df_kpi['GBP_gross_margin'] - df_kpi['acquisition_cost_gbp']
 
-    df_kpi['EUR_sales_ht'] = df_kpi['GBP_sales_ht'] * df_kpi['rate']      # convertion GBP -> EUR à la date de la commande
-    df_kpi['EUR_net_margin'] = df_kpi['GBP_net_margin'] * df_kpi['rate']
-  
-    # 7.3 Agrégation par pays
-    sales_by_country = (df_kpi
-                    .groupby(['country_code', 'country_name'])
-                    .agg(
-                        total_quantity=('quantity', 'sum'),
-                        total_orders=('order_id', 'count'),
-                        total_sales_gbp=('GBP_sales_ht', 'sum'),
-                        total_margin_gbp=('GBP_net_margin', 'sum'),
-                        total_sales_eur=('EUR_sales_ht', 'sum'),
-                        total_margin_eur=('EUR_net_margin', 'sum')  
-                    )
-                    .round(2)
-                    .reset_index()
-                    .sort_values(by='country_name', ascending=False))
+    # --- Conversion GBP -> EUR au taux de la date de la commande ---
+    for col in ['sales_ht', 'vat_collected', 'sales_ttc', 'gross_margin', 'net_margin']:
+        df_kpi[f'EUR_{col}'] = df_kpi[f'GBP_{col}'] * df_kpi['rate']
+
+    # --- Schéma final de la table de staging ---
+    stg_orders = (df_kpi
+        .rename(columns={
+            'price': 'unit_price_gbp',
+            'books_vat_rate': 'vat_rate_pct',
+            'rate': 'gbp_eur_rate'})
+        [[
+            'order_id', 'order_date', 'customer_id' ,
+            'country_code', 'country_name', 'channel_code',
+            'title', 'category',
+            'quantity', 'unit_price_gbp', 'discount_rate',
+            'vat_rate_pct', 'margin_rate', 'margin_imputed', 'acquisition_cost_gbp', 
+            'gbp_eur_rate','GBP_sales_ht', 'GBP_vat_collected', 'GBP_sales_ttc',
+            'GBP_gross_margin', 'GBP_net_margin',
+            'EUR_sales_ht', 'EUR_vat_collected', 'EUR_sales_ttc',
+            'EUR_gross_margin', 'EUR_net_margin',
+        ]])
+
+    # 7.3 Agrégation par pays (MART)
+    sales_by_country = (stg_orders
+        .groupby(['country_code', 'country_name'])
+        .agg(
+            total_quantity=('quantity', 'sum'),
+            total_orders=('order_id', 'count'),
+            total_sales_gbp=('GBP_sales_ht', 'sum'),
+            total_margin_gbp=('GBP_net_margin', 'sum'),
+            total_sales_eur=('EUR_sales_ht', 'sum'),
+            total_margin_eur=('EUR_net_margin', 'sum'))
+        .round(2)
+        .reset_index()
+        .sort_values(by='country_name', ascending=False))
 
     # ------------------------------------------------------------
     # 8. Exports vers db (SQLite)
-    
+
     # 8.1 Liste des exports à effectuer
+    # --- .copy() pour ne pas modifier les DataFrames d'origine lors de la conversion des dates ---
     tables_a_exporter = {
-        'orders': df_orders,
-        'acquisition_costs': df_acq_costs,
-        'category_margin': df_category_margin,
-        'vat_rates': df_vat_rates,
-        'books': df_books,
-        'calendar_rates': calendar_rates,
-        'sales_by_country': sales_by_country,
+        # --- Sources (Silver) ---
+        'orders': df_orders.copy(),
+        'acquisition_costs': df_acq_costs.copy(),
+        'category_margin': df_category_margin.copy(),
+        'vat_rates': df_vat_rates.copy(),
+        'books': df_books.copy(),
+        'calendar_rates': calendar_rates.copy(),
+        # --- Staging ---
+        'stg_orders': stg_orders.copy(),
+        # --- Mart ---
+        'mart_sales_by_country': sales_by_country.copy(),
         }
 
-    # 8.2 Exports et fermeture
+    # 8.2 Colonnes date à convertir : datetime64 -> texte ISO "YYYY-MM-DD"
+    date_cols = {
+        'orders': ['order_date'],
+        'stg_orders': ['order_date'],
+        'calendar_rates': ['date'],
+    }
+
+    for table, cols in date_cols.items():
+        for col in cols:
+            tables_a_exporter[table][col] = (
+                pd.to_datetime(tables_a_exporter[table][col])
+                .dt.strftime('%Y-%m-%d'))
+
+    # 8.3 Exports et fermeture
     with closing(sqlite3.connect('BW.db')) as conn:
       with conn:
         for nom_table, df in tables_a_exporter.items():

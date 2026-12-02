@@ -1,21 +1,48 @@
+Markdown · README.md
+
 # BookWorld – Pipeline ETL et API de KPI par pays
 
-Pipeline Python qui consolide les ventes de livres (CSV), des tables de
-référence (SQLite), des données web (scraping) et deux API externes (TVA,
-taux de change) dans une base SQLite, exposée ensuite par une API Flask.
+Pipeline Python qui consolide les ventes de livres (CSV), des tables de référence (SQLite), des données web (scraping) et deux API externes (TVA, taux de change) dans une base SQLite organisée en couches (sources nettoyées, staging, mart), exposée ensuite par une API Flask.
 
 ## Structure du dépôt
 
 | Fichier | Rôle |
-|---|---|
-| `pipeline.py` | Extraction, nettoyage, pseudonymisation, KPI, export vers `BW.db` |
+| --- | --- |
+| `pipeline.py` | Extraction, nettoyage, pseudonymisation, calcul des KPI, export vers `BW.db` |
 | `app.py` | API Flask qui expose la table `sales_by_country` |
 | `requirements.txt` | Dépendances Python |
 | `.env.exemple` | Modèle du fichier de configuration (clé API) |
 
+## Base de données produite (`BW.db`)
+
+| Couche | Table | Contenu |
+| --- | --- | --- |
+| Sources (Silver) | `orders` | Commandes pseudonymisées (`customer_id`, sans nom ni prénom) |
+| Sources (Silver) | `acquisition_costs` | Coût d'acquisition par canal |
+| Sources (Silver) | `category_margin` | Taux de marge par catégorie |
+| Sources (Silver) | `vat_rates` | TVA standard et taux réduit applicable aux livres, par pays |
+| Sources (Silver) | `books` | Titre, prix et catégorie des livres (scraping) |
+| Sources (Silver) | `calendar_rates` | Taux de change quotidien GBP → EUR |
+| Staging | `stg_orders` | Une ligne par commande, avec chaque étape du calcul (GBP et EUR) |
+| Mart | `sales_by_country` | KPI agrégés par pays |
+
+Les dates sont exportées au format texte `YYYY-MM-DD`.
+
+## Règles de calcul (par commande, dans `stg_orders`)
+
+- **CA HT** = prix unitaire × quantité × (1 − remise). Le prix du site scrapé est considéré comme hors taxes.
+- **TVA collectée** = CA HT × taux de TVA applicable aux livres dans le pays du client. Elle est conservée à titre d'information et n'est pas déduite du CA.
+- **CA TTC** = CA HT + TVA collectée.
+- **Marge brute** = CA HT × taux de marge de la catégorie. Si la catégorie n'a pas de taux, on applique la moyenne des taux connus.
+- **margin_imputed** = 'True' quand la catégorie n'a pas de taux de marge et que la moyenne a été appliquée.
+- **Marge nette** = marge brute − coût d'acquisition du canal (appliqué une fois par commande).
+- **Montants en EUR** = montants en GBP × taux de change du jour de la commande.
+
+La table `sales_by_country` agrège par pays les quantités, le nombre de commandes, le CA HT et la marge nette, en GBP et en EUR.
+
 ## Prérequis
 
-- Python [version]
+- Python 3.11 ou supérieur
 - Une clé gratuite [VATlayer](https://vatlayer.com/)
 
 ## Installation
@@ -41,17 +68,18 @@ Placer à côté de `pipeline.py` :
 ## Lancement
 
 ```bash
-python pipeline.py      # génère BW.db (environ [x] secondes, scraping inclus)
+python pipeline.py      # génère BW.db (le scraping fait une pause d'une seconde par livre)
 python app.py           # lance l'API sur http://127.0.0.1:5000
 ```
 
 ## API
 
 | Route | Description |
-|---|---|
+| --- | --- |
 | `/health` | Vérifie que le service répond (sans token) |
 | `/sales-by-country?token=...` | KPI de tous les pays |
 | `/sales-by-country?token=...&country=FR` | KPI d'un pays |
 
-Le token est un mécanisme simplifié propre à cet exercice, pas adapté à la production.
+La réponse est un JSON avec, pour chaque pays : `country_code`, `country_name`, `total_quantity`, `total_orders`, `total_sales_gbp`, `total_margin_gbp`, `total_sales_eur` et `total_margin_eur` (CA HT et marge nette).
 
+Pour l'exercice, le token de démonstration est `123456`. C'est un mécanisme simplifié, pas adapté à la production.

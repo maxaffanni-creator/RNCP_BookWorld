@@ -8,3 +8,7 @@
 !app.py
 !requirements.txt
 !.env.exemple
+!schema.sql
+!schema_visuel.png
+!rapport_maxime_affanni.pdf
+!queries.sql
