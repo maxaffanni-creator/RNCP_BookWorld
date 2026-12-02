@@ -1,5 +1,3 @@
-Markdown · README.md
-
 # BookWorld – Pipeline ETL et API de KPI par pays
 
 Pipeline Python qui consolide les ventes de livres (CSV), des tables de référence (SQLite), des données web (scraping) et deux API externes (TVA, taux de change) dans une base SQLite organisée en couches (sources nettoyées, staging, mart), exposée ensuite par une API Flask.
