@@ -31,6 +31,8 @@ Pipeline Python qui consolide les ventes de livres (CSV), des tables de référe
 
 Les dates sont exportées au format texte `YYYY-MM-DD`.
 
+![Schéma de la base BW.db](schema_visuel.png)
+
 ## Règles de calcul (par commande, dans `stg_orders`)
 
 - **CA HT** = prix unitaire × quantité × (1 − remise). Le prix du site scrapé est considéré comme hors taxes.
