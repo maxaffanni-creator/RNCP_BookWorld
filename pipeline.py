@@ -124,11 +124,14 @@ def run_pipeline():
 
     # 5.1 Taux via l'API https://vatlayer.com/
     load_dotenv()                                                # Charge le fichier .env
-    API_KEY = os.environ["VATLAYER_API_KEY"]                     # Charge la clé API VATlayer depuis le fichier
+    API_KEY = os.environ.get("VATLAYER_API_KEY")                 # Charge la clé API VATlayer depuis le fichier
+    if not API_KEY:
+        raise RuntimeError("Clé VATLAYER_API_KEY absente du fichier .env.\nFin du pipeline.")
     VAT_URL = "https://api.apilayer.net/vatlayer/rate_list"      # URL de l'API pour récupérer les taux de TVA en une requête
     VAT_COUNTRIES = df_orders["country_code"].unique().tolist()  # Liste des pays pour lesquels on a besoin du taux
 
     vat_books = []
+    missing_countries = []
     try:
         response = requests.get(VAT_URL, params={"access_key": API_KEY}, timeout=10)
         response.raise_for_status()
@@ -142,7 +145,8 @@ def run_pipeline():
         for country_code in VAT_COUNTRIES:
             infos = all_rates.get(country_code)
             if not infos:
-                continue  # Sécurité si un code pays est introuvable
+                missing_countries.append(country_code)  # Pays introuvable : signalé après la boucle
+                continue
 
             standard_rate = infos.get("standard_rate")
             book_rate = None
@@ -163,7 +167,11 @@ def run_pipeline():
                 "books_vat_rate": final_book_rate,
             })
     except (requests.exceptions.RequestException, ValueError) as e:
-            print(f"Échec de la récupération des taux de TVA : {e}")
+        raise RuntimeError(f"Échec de la récupération des taux de TVA : {e}\nFin du pipeline.") from e
+
+    # --- Sécurité : sans taux, les commandes de ces pays disparaîtraient du mart sans prévenir ---
+    if missing_countries:
+        raise RuntimeError(f"Pays absents de la réponse VATlayer : {missing_countries}\nFin du pipeline.")
 
     df_api_vat_books = pd.DataFrame(vat_books)
 

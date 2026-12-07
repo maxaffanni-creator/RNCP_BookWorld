@@ -7,13 +7,13 @@ Pipeline Python qui consolide les ventes de livres (CSV), des tables de référe
 | Fichier | Rôle |
 |---|---|
 | `pipeline.py` | Extraction, nettoyage, pseudonymisation, calcul des KPI, export vers `BW.db` |
-| `app.py` | API Flask qui expose la table `sales_by_country` |
+| `app.py` | API Flask qui expose la table `mart_sales_by_country` |
 | `queries.sql` | Requêtes SQL d'extraction sur `bookworld_reference.db` |
 | `schema.sql` | Schéma de `BW.db` (instructions `CREATE TABLE`) |
 | `schema_visuel.png` | Schéma visuel des tables de `BW.db` et de leurs liens |
 | `rapport_maxime_affanni.pdf` | Rapport du projet |
 | `requirements.txt` | Dépendances Python |
-| `.env.exemple` | Modèle du fichier de configuration (clé API) |
+| `.env.exemple` | Modèle du fichier de configuration (clé VATlayer et token de l'API) |
 | `.gitignore` | Liste blanche : seuls les fichiers ci-dessus sont versionnés |
 
 ## Base de données produite (`BW.db`)
@@ -27,7 +27,7 @@ Pipeline Python qui consolide les ventes de livres (CSV), des tables de référe
 | Sources (Silver) | `books` | Titre, prix et catégorie des livres (scraping) |
 | Sources (Silver) | `calendar_rates` | Taux de change quotidien GBP → EUR |
 | Staging | `stg_orders` | Une ligne par commande, avec chaque étape du calcul (GBP et EUR) |
-| Mart | `sales_by_country` | KPI agrégés par pays |
+| Mart | `mart_sales_by_country` | KPI agrégés par pays |
 
 Les dates sont exportées au format texte `YYYY-MM-DD`.
 
@@ -43,7 +43,7 @@ Les dates sont exportées au format texte `YYYY-MM-DD`.
 - **Marge nette** = marge brute − coût d'acquisition du canal (appliqué une fois par commande).
 - **Montants en EUR** = montants en GBP × taux de change du jour de la commande.
 
-La table `sales_by_country` agrège par pays les quantités, le nombre de commandes, le CA HT et la marge nette, en GBP et en EUR.
+La table `mart_sales_by_country` agrège par pays les quantités, le nombre de commandes, le CA HT et la marge nette, en GBP et en EUR.
 
 ## Prérequis
 
@@ -61,7 +61,10 @@ pip install -r requirements.txt
 ## Configuration
 
 1. Copier `.env.exemple` en `.env`.
-2. Renseigner la clé : `VATLAYER_API_KEY=votre_cle`.
+2. Renseigner la clé VATlayer : `VATLAYER_API_KEY=votre_cle`.
+3. Choisir le token d'accès à l'API Flask : `BW_API_KEY=votre_token`. C'est cette valeur qu'il faudra passer dans l'URL (`?token=votre_token`). L'API refuse de démarrer si cette variable est absente.
+
+> **Note de sécurité** : une clé VATlayer figurait en dur dans le commit initial. Elle a été révoquée et n'est plus valide. La clé est désormais lue depuis le fichier `.env`, qui n'est pas versionné.
 
 ## Données d'entrée (non versionnées)
 
@@ -81,10 +84,10 @@ python app.py           # lance l'API sur http://127.0.0.1:5000
 
 | Route | Description |
 | --- | --- |
-| `/health` | Vérifie que le service répond (sans token) |
+| `/health` | Vérifie que le service répond et que la table `mart_sales_by_country` est lisible (sans token) : 200 si tout va bien, 503 si la base ou la table est absente |
 | `/sales-by-country?token=...` | KPI de tous les pays |
 | `/sales-by-country?token=...&country=FR` | KPI d'un pays |
 
 La réponse est un JSON avec, pour chaque pays : `country_code`, `country_name`, `total_quantity`, `total_orders`, `total_sales_gbp`, `total_margin_gbp`, `total_sales_eur` et `total_margin_eur` (CA HT et marge nette).
 
-Pour l'exercice, le token de démonstration est `123456`. C'est un mécanisme simplifié, pas adapté à la production.
+Le token attendu est la valeur de `BW_API_KEY` dans `.env` (`123456` dans `.env.exemple`, pour la démonstration). Un token manquant ou invalide renvoie une erreur 401. C'est un mécanisme simplifié, pas adapté à la production.
