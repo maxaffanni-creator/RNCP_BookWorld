@@ -242,7 +242,8 @@ def run_pipeline():
     df_kpi['GBP_sales_ttc'] = df_kpi['GBP_sales_ht'] + df_kpi['GBP_vat_collected']
 
     # --- Marge (GBP) : coût d'acquisition appliqué une fois par commande ---
-    df_kpi['GBP_gross_margin'] = df_kpi['GBP_sales_ht'] * df_kpi['margin_rate']
+    df_kpi['GBP_gross_margin'] = ((df_kpi['price'] * df_kpi['quantity'] * df_kpi['margin_rate'])
+                                  - (df_kpi['price'] * df_kpi['quantity'] * df_kpi['discount_rate']))
     df_kpi['GBP_net_margin'] = df_kpi['GBP_gross_margin'] - df_kpi['acquisition_cost_gbp']
 
     # --- Conversion GBP -> EUR au taux de la date de la commande ---
